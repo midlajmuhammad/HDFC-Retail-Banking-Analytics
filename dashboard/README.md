@@ -1,6 +1,9 @@
 # HDFC Bank Credit Risk Dashboard
 
-The Streamlit dashboard reads `data/raw/hdfc.db` in read-only mode. It has two
+The Streamlit dashboard reads `data/raw/hdfc.db` in read-only mode when it is
+available. Streamlit Community Cloud uses `dashboard/data/credit_risk_facts.csv`,
+an identifier-free grouped summary built by `scripts/build_dashboard_facts.py`.
+It has two
 tabs: **Overview** and **Risk analysis**. Four charts compare observed loan
 default rates by loan type, income band, delinquency count, and customer segment.
 
@@ -14,8 +17,10 @@ From the project root, run:
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m streamlit run dashboard/app.py
+python -m streamlit run streamlit_app.py
 ```
+
+In Streamlit Community Cloud, set the main file path to `streamlit_app.py`.
 
 The dashboard uses the supplied HDFC Bank logo, a light main canvas, and a
 black filter sidebar. Its compact navy header, three KPI cards, chart panels,

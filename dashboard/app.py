@@ -19,6 +19,7 @@ st.set_page_config(
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "raw" / "hdfc.db"
+PUBLIC_FACTS_PATH = ROOT / "dashboard" / "data" / "credit_risk_facts.csv"
 HEADER_LOGO_PATH = ROOT / "dashboard" / "assets" / "hdfc_symbol_header.png"
 SIDEBAR_LOGO_PATH = ROOT / "dashboard" / "assets" / "hdfc_wordmark_sidebar.png"
 ALL = "All"
@@ -35,9 +36,9 @@ def open_database(path: str) -> sqlite3.Connection:
 def load_portfolio(path: str, modified_ns: int) -> pd.DataFrame:
     del modified_ns  # Database modification time is part of the cache key.
     query = """
-        SELECT l.loan_id, l.customer_id, l.loan_type, l.principal_inr,
-               l.interest_rate, l.disbursal_date, l.delinquency_count,
-               l.default_flag, c.income_band, c.segment, c.churn_date
+        SELECT l.loan_type, l.principal_inr, l.interest_rate,
+               l.disbursal_date, l.delinquency_count, l.default_flag,
+               c.income_band, c.segment, c.churn_date
         FROM loans AS l
         JOIN customers AS c ON c.customer_id = l.customer_id
     """
@@ -52,15 +53,41 @@ def load_portfolio(path: str, modified_ns: int) -> pd.DataFrame:
         & data["disbursal_date"].notna()
         & (data["disbursal_date"] > data["churn_date"])
     )
+    data["loan_count"] = 1
+    data["default_count"] = data["default_flag"]
+    data["principal_sum"] = data["principal_inr"]
+    data["interest_sum"] = data["interest_rate"]
+    return data[[
+        "loan_type", "income_band", "segment", "disbursal_date",
+        "delinquency_count", "after_churn", "loan_count", "default_count",
+        "principal_sum", "interest_sum",
+    ]]
+
+
+@st.cache_data(ttl=600, max_entries=2, show_spinner="Loading the published portfolio…")
+def load_published_facts(path: str, modified_ns: int) -> pd.DataFrame:
+    del modified_ns
+    data = pd.read_csv(path, parse_dates=["disbursal_date"])
+    data["delinquency_count"] = data["delinquency_count"].fillna(0).astype(int)
+    data["after_churn"] = data["after_churn"].astype(bool)
     return data
 
 
 def summarize(data: pd.DataFrame, group_by: str) -> pd.DataFrame:
-    return data.groupby(group_by, as_index=False, observed=True).agg(
-        loans=("loan_id", "count"),
-        defaults=("default_flag", "sum"),
-        default_rate=("default_flag", "mean"),
+    result = data.groupby(group_by, as_index=False, observed=True).agg(
+        loans=("loan_count", "sum"),
+        defaults=("default_count", "sum"),
     )
+    result["default_rate"] = result["defaults"] / result["loans"]
+    return result
+
+
+def loan_total(data: pd.DataFrame) -> int:
+    return int(data["loan_count"].sum())
+
+
+def default_total(data: pd.DataFrame) -> int:
+    return int(data["default_count"].sum())
 
 
 def filter_frame(data: pd.DataFrame, income=ALL, segment=ALL, loan_type=ALL) -> pd.DataFrame:
@@ -154,13 +181,18 @@ st.html(
     """
 )
 
-if not DB_PATH.is_file():
-    st.error("Database not found. Put `hdfc.db` in the project’s `data/raw` folder.")
-    st.stop()
 try:
-    portfolio = load_portfolio(str(DB_PATH), DB_PATH.stat().st_mtime_ns)
-except (sqlite3.Error, OSError, pd.errors.DatabaseError) as error:
-    st.error(f"Could not read the local database: {error}")
+    if DB_PATH.is_file():
+        portfolio = load_portfolio(str(DB_PATH), DB_PATH.stat().st_mtime_ns)
+        data_source = "local SQLite database"
+    elif PUBLIC_FACTS_PATH.is_file():
+        portfolio = load_published_facts(str(PUBLIC_FACTS_PATH), PUBLIC_FACTS_PATH.stat().st_mtime_ns)
+        data_source = "published anonymized summary data"
+    else:
+        st.error("Dashboard data is missing. Add the database locally or restore the published summary file.")
+        st.stop()
+except (sqlite3.Error, OSError, pd.errors.DatabaseError, ValueError) as error:
+    st.error(f"Could not load the credit-risk data: {error}")
     st.stop()
 if portfolio.empty:
     st.error("The loans table is empty.")
@@ -176,6 +208,7 @@ min_date = portfolio["disbursal_date"].min().date()
 max_date = portfolio["disbursal_date"].max().date()
 as_of = max_date.strftime("%d %b %Y")
 flagged_all = portfolio[portfolio["after_churn"]]
+flagged_loan_total = loan_total(flagged_all)
 
 DEFAULT_FILTERS = {
     "global_date_range": (min_date, max_date),
@@ -220,7 +253,7 @@ with st.sidebar:
         "Reset all filters", icon=":material/refresh:", type="secondary", width="stretch",
         on_click=reset_filters, args=(DEFAULT_FILTERS,),
     )
-    st.caption(f"Data quality: {len(flagged_all):,} loans fall after the linked customer’s churn date.")
+    st.caption(f"Data quality: {flagged_loan_total:,} loans fall after the linked customer’s churn date.")
 
 date_value = st.session_state["global_date_range"]
 if isinstance(date_value, (tuple, list)):
@@ -244,11 +277,11 @@ if portfolio_view.empty:
     st.warning("No loans match the portfolio filters.")
     st.stop()
 
-loan_count = len(portfolio_view)
-default_count = int(portfolio_view["default_flag"].sum())
-default_rate = float(portfolio_view["default_flag"].mean())
-principal = float(portfolio_view["principal_inr"].sum())
-avg_interest = float(portfolio_view["interest_rate"].mean())
+loan_count = loan_total(portfolio_view)
+default_count = default_total(portfolio_view)
+default_rate = default_count / loan_count
+principal = float(portfolio_view["principal_sum"].sum())
+avg_interest = float(portfolio_view["interest_sum"].sum() / loan_count)
 
 with st.sidebar:
     with st.container(border=True):
@@ -259,7 +292,7 @@ with st.sidebar:
             f"{st.session_state['global_segment']}"
         )
         st.markdown(f"**{loan_count:,} loans**  ·  {default_count:,} defaults")
-        st.caption("Source: data/raw/hdfc.db")
+        st.caption(f"Source: {data_source}")
 
 with st.container(key="portfolio-kpis"):
     kpi_a, kpi_b, kpi_c = st.columns(3, gap="small")
@@ -295,7 +328,7 @@ with overview_tab:
             else:
                 type_chart = type_summary.assign(default_rate_pct=type_summary["default_rate"] * 100)
                 st.bar_chart(type_chart, x="loan_type", y="default_rate_pct", y_label="Default rate (%)", height=230)
-                st.caption(f"{len(type_data):,} loans  ·  {int(type_data['default_flag'].sum()):,} defaults  ·  Income {type_income}  ·  Segment {type_segment}")
+                st.caption(f"{loan_total(type_data):,} loans  ·  {default_total(type_data):,} defaults  ·  Income {type_income}  ·  Segment {type_segment}")
 
     with right:
         with st.container(border=True, key="risk-income-card"):
@@ -316,7 +349,7 @@ with overview_tab:
             else:
                 income_chart = income_summary.assign(default_rate_pct=income_summary["default_rate"] * 100)
                 st.bar_chart(income_chart, x="income_band", y="default_rate_pct", y_label="Default rate (%)", height=230)
-                st.caption(f"{len(income_data):,} loans  ·  {int(income_data['default_flag'].sum()):,} defaults  ·  Loan type {income_type}  ·  Segment {income_segment}")
+                st.caption(f"{loan_total(income_data):,} loans  ·  {default_total(income_data):,} defaults  ·  Loan type {income_type}  ·  Segment {income_segment}")
 
     with st.container(border=True, key="risk-takeaways"):
         panel_heading("Key takeaways", "Highest observed rates in the current sidebar selection")
@@ -362,7 +395,7 @@ with risk_tab:
             else:
                 late_chart = late_summary.assign(default_rate_pct=late_summary["default_rate"] * 100)
                 st.line_chart(late_chart, x="delinquency_count", y="default_rate_pct", y_label="Default rate (%)", height=245)
-                st.caption(f"{len(late_data):,} loans  ·  {int(late_data['default_flag'].sum()):,} defaults  ·  Loan type {late_type}  ·  Income {late_income}")
+                st.caption(f"{loan_total(late_data):,} loans  ·  {default_total(late_data):,} defaults  ·  Loan type {late_type}  ·  Income {late_income}")
 
     with right:
         with st.container(border=True, key="risk-segment-card"):
@@ -381,21 +414,27 @@ with risk_tab:
             else:
                 segment_chart = segment_summary.assign(default_rate_pct=segment_summary["default_rate"] * 100)
                 st.bar_chart(segment_chart, x="segment", y="default_rate_pct", y_label="Default rate (%)", height=245)
-                st.caption(f"{len(segment_data):,} loans  ·  {int(segment_data['default_flag'].sum()):,} defaults  ·  Loan type {segment_type}  ·  Income {segment_income}")
+                st.caption(f"{loan_total(segment_data):,} loans  ·  {default_total(segment_data):,} defaults  ·  Loan type {segment_type}  ·  Income {segment_income}")
 
     flagged_view = portfolio_view[portfolio_view["after_churn"]]
     with st.expander("Data quality: loans dated after customer churn", icon=":material/warning:"):
         st.caption(
-            f"{len(flagged_view):,} loans in the current selection, including "
-            f"{int(flagged_view['default_flag'].sum()):,} defaults, have a disbursal date after the linked customer’s churn date. "
+            f"{loan_total(flagged_view):,} loans in the current selection, including "
+            f"{default_total(flagged_view):,} defaults, have a disbursal date after the linked customer’s churn date. "
             "They remain included unless excluded using the global sidebar filter."
         )
         st.dataframe(
-            flagged_view[["loan_id", "customer_id", "loan_type", "income_band", "disbursal_date", "churn_date", "default_flag"]],
+            flagged_view[["disbursal_date", "loan_type", "income_band", "segment", "delinquency_count", "loan_count", "default_count"]].rename(columns={
+                "disbursal_date": "Disbursal date",
+                "loan_type": "Loan type",
+                "income_band": "Income band",
+                "segment": "Customer segment",
+                "delinquency_count": "Late-payment count",
+                "loan_count": "Loans",
+                "default_count": "Defaults",
+            }),
             column_config={
-                "disbursal_date": st.column_config.DateColumn("Disbursal date"),
-                "churn_date": st.column_config.DateColumn("Recorded churn date"),
-                "default_flag": st.column_config.CheckboxColumn("Defaulted"),
+                "Disbursal date": st.column_config.DateColumn("Disbursal date"),
             },
             hide_index=True,
         )

@@ -3,6 +3,7 @@ data/processed/
 backups/
 .env
 *.csv
+!dashboard/data/credit_risk_facts.csv
 .venv/
 __pycache__/
 .ipynb_checkpoints/

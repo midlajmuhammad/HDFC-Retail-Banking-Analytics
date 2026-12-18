@@ -33,6 +33,15 @@ python -m pip install -r requirements.txt
 
 Copy `.env.example` to `.env` and fill in local connection details only if needed. Never commit `.env` or credentials. Launch JupyterLab with `jupyter lab` and open `notebooks/00_repository_verification.ipynb` to check the environment.
 
+## Dashboard
+Keep the local SQLite database at `data/raw/hdfc.db`, then start the Streamlit dashboard from the repository root:
+
+```bat
+python -m streamlit run dashboard/app.py
+```
+
+The dashboard opens the database read-only. Raw data and the SQLite database are excluded from Git.
+
 ## Data
 Synthetic CSV files are supplied separately and are not committed. Place local inputs under `data/raw/`; generated files belong under `data/processed/`. This repository must not contain real personal, account, or banking data. The task materials also include a synthetic SQLite database for later project work; it is not copied into the Git repository.
 

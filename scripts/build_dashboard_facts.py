@@ -24,6 +24,8 @@ SELECT
     COUNT(*) AS loan_count,
     SUM(COALESCE(l.default_flag, 0)) AS default_count,
     SUM(COALESCE(l.principal_inr, 0)) AS principal_sum,
+    SUM(CASE WHEN COALESCE(l.default_flag, 0) = 1
+             THEN COALESCE(l.principal_inr, 0) ELSE 0 END) AS default_principal_sum,
     SUM(COALESCE(l.interest_rate, 0)) AS interest_sum
 FROM loans AS l
 JOIN customers AS c ON c.customer_id = l.customer_id

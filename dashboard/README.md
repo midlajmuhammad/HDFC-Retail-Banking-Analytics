@@ -1,30 +1,31 @@
 # HDFC Bank Credit Risk Dashboard
 
-The Streamlit dashboard reads `data/raw/hdfc.db` in read-only mode when it is
-available. Streamlit Community Cloud uses `dashboard/data/credit_risk_facts.csv`,
-an identifier-free grouped summary built by `scripts/build_dashboard_facts.py`.
-It has two
-tabs: **Overview** and **Risk analysis**. Four charts compare observed loan
-default rates by loan type, income band, delinquency count, and customer segment.
+Interactive Streamlit dashboard built for the synthetic HDFC Retail Banking Analytics classroom dataset.
 
-The sidebar holds portfolio-wide filters for date, loan type, income band,
-customer segment, and post-churn exclusion. Each chart has its own filter row
-above the chart; selecting **Use sidebar** follows the global selection, while
-changing a chart filter leaves the other charts unchanged. Use **Reset all
-filters** to restore the original view.
+## Data Sources
+- **Local:** reads `data/raw/hdfc.db` in read-only mode (including exact defaulted principal exposure).
+- **Streamlit Community Cloud:** falls back to `dashboard/data/credit_risk_facts.csv`, an identifier-free grouped summary built by `scripts/build_dashboard_facts.py` (no customer IDs or loan IDs).
 
-From the project root, run:
+## Dashboard Views (2 Tabs)
+1. **Overview:** KPI cards with quarterly sparklines, animated **Capital & exposure flow** strip, default rates by loan type, income band, delinquency count, and customer segment (with portfolio-average reference lines), plus an interactive quarterly portfolio trend.
+2. **Risk analysis:** interactive 2D risk concentration heatmap, exposure vs. default rate bubble chart, delinquency bucket breakdown, interactive segment summary table with CSV download, and an expandable **Post-churn disbursal audit** (`sql/03_loans_after_churn.sql`).
+
+## Sidebar Filters
+- Disbursal date range
+- Loan type, income band, and customer segment
+- Prior delinquency count slider (`0–6`)
+- **Exclude post-churn loans** toggle (enabled by default)
+- **Reset all filters** button
+
+## Run Locally
+From the repository root:
 
 ```powershell
 python -m pip install -r requirements.txt
 python -m streamlit run streamlit_app.py
 ```
 
-In Streamlit Community Cloud, set the main file path to `streamlit_app.py`.
+## Deploy to Streamlit Community Cloud
+Push this repository to GitHub, connect it on [share.streamlit.io](https://share.streamlit.io), and set **Main file path** to `streamlit_app.py`.
 
-The dashboard uses the supplied HDFC Bank logo, a light main canvas, and a
-black filter sidebar. Its compact navy header, three KPI cards, chart panels,
-and takeaway strip follow the supplied reference layout. The header fades in
-and KPI cards lift slightly on hover, with reduced-motion support. The rates
-are descriptive classroom results, not individual predictions or causal
-findings.
+> Note: This is a classroom project using synthetic training data. It is not real HDFC Bank data and should not be used for real banking decisions.

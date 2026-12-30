@@ -9,7 +9,7 @@ temporary = path.with_suffix(".patched.pptx")
 with zipfile.ZipFile(path, "r") as source, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
     for item in source.infolist():
         data = source.read(item.filename)
-        if item.filename.startswith("ppt/embeddings/") and item.filename.endswith(".xlsx"):
+        if item.filename.endswith(".xlsx") and "/embeddings/" in item.filename:
             workbook_tmp = temporary.with_suffix(".xlsx")
             with zipfile.ZipFile(workbook_tmp, "w", zipfile.ZIP_DEFLATED) as workbook_out:
                 with zipfile.ZipFile(__import__("io").BytesIO(data), "r") as workbook:
